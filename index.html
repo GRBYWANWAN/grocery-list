@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="light">
 <title>食材清单</title>
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="icon.svg">
-<link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
-<meta name="description" content="离线食材清单：按分类记录、勾选已备、导入导出备份">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='116' fill='%232F6E45'/><path d='M148 200h216v182a38 38 0 0 1-38 38H186a38 38 0 0 1-38-38z' fill='none' stroke='%23ffffff' stroke-width='28' stroke-linejoin='round'/><path d='M204 200v-28a52 52 0 0 1 104 0v28' fill='none' stroke='%23ffffff' stroke-width='28' stroke-linecap='round'/><path d='M198 308l38 38 80-86' fill='none' stroke='%23A8E0BE' stroke-width='34' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="description" content="离线食材清单：分类管理、清单与补购双向流转、导入导出备份">
 <meta name="theme-color" content="#2F6E45">
 <meta name="application-name" content="食材清单">
 <meta name="apple-mobile-web-app-title" content="食材清单">
@@ -72,13 +72,30 @@
   .stats{padding:2px 16px 8px;font-size:12.5px;color:var(--muted)}
   .divider{height:1px;background:var(--line)}
 
+  /* ---------- 页签 ---------- */
+  .tabs{display:flex;gap:6px;padding:10px 12px 2px}
+  .tab{
+    flex:1;display:flex;align-items:center;justify-content:center;gap:6px;
+    height:40px;border:1px solid var(--line);background:var(--card);border-radius:12px;
+    font-size:15px;font-weight:600;color:#4A554C;cursor:pointer;padding:0;
+  }
+  .tab .badge{
+    min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#EDF1ED;
+    color:var(--muted);font-size:12px;font-weight:600;display:grid;place-items:center;
+  }
+  .tab.active{background:var(--green);border-color:var(--green);color:#fff}
+  .tab.active .badge{background:rgba(255,255,255,.22);color:#fff}
+
   /* ---------- 列表 ---------- */
   .list{flex:1;padding:2px 0 28px}
   .group{padding-top:2px}
-  .group-head{display:flex;align-items:center;gap:6px;padding:12px 16px 4px}
+  .group-head{display:flex;align-items:center;gap:6px;padding:12px 16px 4px;cursor:pointer}
   .group-head .gi{color:var(--green);display:grid;place-items:center}
   .group-title{font-size:14.5px;font-weight:600}
   .group-count{font-size:12px;color:var(--muted);margin-left:2px}
+  .group-head .chev{margin-left:auto;color:var(--muted);display:grid;place-items:center;transition:transform .15s ease}
+  .group.collapsed .chev{transform:rotate(-90deg)}
+  .group.collapsed .items{display:none}
 
   .item{
     display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;min-height:52px;
@@ -86,10 +103,15 @@
     -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
   }
   .item + .item{border-top:1px solid #EFF2EF}
-  .group > .item:first-of-type{border-top:1px solid #EFF2EF}
+  .group > .items > .item:first-child{border-top:1px solid #EFF2EF}
   .item:active{background:#F7FAF7}
-  .item .name{flex:1;min-width:0;font-size:16px;overflow-wrap:anywhere}
+  .item .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .item .name{min-width:0;font-size:16px;overflow-wrap:anywhere}
   .item.done .name{text-decoration:line-through;color:var(--muted)}
+  .item .chip{
+    align-self:flex-start;font-size:11.5px;color:var(--green-dark);background:var(--green-soft);
+    border-radius:6px;padding:1px 8px;line-height:1.6;
+  }
   .cb{
     width:22px;height:22px;flex:0 0 22px;border:2px solid #9AA79E;border-radius:4px;
     background:transparent;display:grid;place-items:center;padding:0;cursor:pointer;color:#fff;
@@ -190,6 +212,7 @@
     .addbar input{font-size:16px}
   }
 </style>
+
 </head>
 <body>
 <div class="app">
@@ -201,7 +224,12 @@
     </div>
   </header>
 
-  <div class="addbar">
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="list" id="tabList">清单<span class="badge" id="badgeList"></span></button>
+    <button class="tab" data-tab="buy" id="tabBuy">补购<span class="badge" id="badgeBuy"></span></button>
+  </nav>
+
+  <div class="addbar" id="addbar">
     <input id="quickInput" type="text" maxlength="30" placeholder="输入食材，如：鸡蛋、西红柿" autocomplete="off">
     <button id="btnAdd" class="btn-filled">添加</button>
   </div>
@@ -224,6 +252,8 @@
 const DEFAULT_CATS = ['蔬菜','肉类','水产','蛋奶','水果','主食','调味品','冷冻品','其他'];
 const KEY_ITEMS = 'grocery_items_v1';
 const KEY_CATS  = 'grocery_categories_v1';
+const KEY_COLLAPSE = 'grocery_collapsed_v1';
+const KEY_TAB  = 'grocery_tab_v1';
 
 const ICON = {
   check : '<path d="M4.6 12.4l4.9 4.9L19.4 6.6"/>',
@@ -237,22 +267,25 @@ const ICON = {
   upload: '<path d="M12 16.5V4.5"/><path d="M7 9.5l5-5 5 5"/><path d="M4 20.5h16"/>',
   download:'<path d="M12 4.5v12"/><path d="M7 11.5l5 5 5-5"/><path d="M4 20.5h16"/>',
   plus  : '<path d="M12 5.5v13"/><path d="M5.5 12h13"/>',
-  label : '<path d="M3.5 3.5h6l11 11-6 6-11-11z"/>'
+  label : '<path d="M3.5 3.5h6l11 11-6 6-11-11z"/>',
+  chev  : '<path d="M6 9.5l6 6 6-6"/>'
 };
 function svg(name, size){
   size = size || 20;
   const fill = name === 'grip' ? 'currentColor' : 'none';
   const stroke = name === 'grip' ? 'none' : 'currentColor';
-  return '<svg viewBox="0 0 24 24" width="'+size+'" height="'+size+'" fill="'+fill+'" stroke="'+stroke+
-         '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[name]+'</svg>';
+  return '<svg viewBox="0 0 24 24" width="'+size+'" height="'+size+'" fill="'+fill+'" stroke="'+stroke+'"
+         " stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[name]+'</svg>';
 }
 
 /* =========================================================
    状态
    ========================================================= */
-let items = [];          // [{name, done, category}]
-let categories = [];     // [string]
+let items = [];          // [{name, category, side}]  side: 'list' | 'buy'
+let categories = [];      // [string]
 let lastCategory = '其他';
+let activeTab = 'list';   // 'list' | 'buy'
+let collapsed = new Set();// 折叠的分类名
 let storageOK = true;
 
 const $stats = document.getElementById('stats');
@@ -261,6 +294,9 @@ const $quick = document.getElementById('quickInput');
 const $add   = document.getElementById('btnAdd');
 const $toast = document.getElementById('toast');
 const $file  = document.getElementById('fileInput');
+const $addbar = document.getElementById('addbar');
+const $badgeList = document.getElementById('badgeList');
+const $badgeBuy  = document.getElementById('badgeBuy');
 
 /* =========================================================
    工具
@@ -288,6 +324,8 @@ function writeRaw(k, v){
 }
 function saveItems(){ writeRaw(KEY_ITEMS, JSON.stringify(items)); }
 function saveCats(){ writeRaw(KEY_CATS, JSON.stringify(categories)); }
+function saveCollapse(){ writeRaw(KEY_COLLAPSE, JSON.stringify(Array.from(collapsed))); }
+function saveTab(){ writeRaw(KEY_TAB, activeTab); }
 
 /* =========================================================
    读写
@@ -307,7 +345,7 @@ function loadAll(){
     } catch(e){ categories = DEFAULT_CATS.slice(); }
   }
 
-  // 食材
+  // 食材：兼容旧版 done 字段（done=true 视为已转入补购）
   const rawItems = readRaw(KEY_ITEMS);
   if(!rawItems){
     items = [];
@@ -316,9 +354,27 @@ function loadAll(){
       const arr = JSON.parse(rawItems);
       items = (Array.isArray(arr) ? arr : [])
         .filter(o => o && typeof o === 'object')
-        .map(o => ({ name: String(o.name == null ? '' : o.name), done: !!o.done, category: String(o.category == null ? '' : o.category) }));
+        .map(o => {
+          let side = o.side === 'buy' ? 'buy' : 'list';
+          if(o.side !== 'buy' && o.side !== 'list' && !!o.done) side = 'buy';
+          return {
+            name: String(o.name == null ? '' : o.name),
+            category: String(o.category == null ? '' : o.category),
+            side: side
+          };
+        });
     } catch(e){ items = []; }
   }
+
+  // 折叠分类记忆
+  try {
+    const rc = JSON.parse(readRaw(KEY_COLLAPSE) || '[]');
+    collapsed = new Set((Array.isArray(rc) ? rc : []).map(s => String(s)));
+  } catch(e){ collapsed = new Set(); }
+
+  // 上次停留的页签
+  const rt = readRaw(KEY_TAB);
+  activeTab = rt === 'buy' ? 'buy' : 'list';
 
   lastCategory = categories.length ? categories[0] : '其他';
 }
@@ -326,9 +382,10 @@ function loadAll(){
 /* =========================================================
    渲染
    ========================================================= */
-function grouped(){
+function grouped(side){
   const map = new Map();
   items.forEach((it, i) => {
+    if(it.side !== side) return;
     const c = normCat(it.category);
     if(!map.has(c)) map.set(c, []);
     map.get(c).push({ item: it, idx: i });
@@ -342,39 +399,72 @@ function grouped(){
   return out;
 }
 
+function refsOf(side){
+  const refs = [];
+  items.forEach((it, i) => { if(it.side === side) refs.push({ item: it, idx: i }); });
+  return refs;
+}
+
 function itemHTML(ref){
   const it = ref.item, idx = ref.idx;
-  return '<div class="item'+(it.done ? ' done' : '')+'" data-idx="'+idx+'">'
-    +    '<button class="cb'+(it.done ? ' on' : '')+'" data-act="toggle" aria-label="勾选" role="checkbox" aria-checked="'+it.done+'">'
-    +      (it.done ? svg('check', 15) : '')
+  const inBuy = it.side === 'buy';
+  return '<div class="item" data-idx="'+idx+'">'
+    +    '<button class="cb" data-act="toggle" aria-label="'+(inBuy ? '回到清单' : '转入补购')+'" role="checkbox" aria-checked="false">'
+    +      svg('check', 15)
     +    '</button>'
-    +    '<span class="name">'+esc(it.name)+'</span>'
+    +    '<span class="main">'
+    +      '<span class="name">'+esc(it.name)+'</span>'
+    +      (inBuy ? '<span class="chip">'+esc(normCat(it.category))+'</span>' : '')
+    +    '</span>'
     +    '<button class="icon-btn sm" data-act="move" title="改分类" aria-label="改分类">'+svg('repeat', 18)+'</button>'
     +  '</div>';
 }
 
-function render(){
-  const doneCount = items.filter(i => i.done).length;
-  $stats.textContent = items.length === 0
-    ? '清单为空，输入食材后点添加'
-    : '共 ' + items.length + ' 项 · 已备 ' + doneCount + ' 项';
+function emptyHTML(text){
+  return '<div class="empty">'
+    + '<div class="ico">'+svg('cart', 56)+'</div>'
+    + '<p>'+esc(text)+'</p>'
+    + '</div>';
+}
 
-  if(items.length === 0){
-    $list.innerHTML = '<div class="empty">'
-      + '<div class="ico">'+svg('cart', 56)+'</div>'
-      + '<p>还没有食材，先添加吧</p>'
-      + '</div>';
+function render(){
+  const listRefs = refsOf('list');
+  const buyRefs  = refsOf('buy');
+  $badgeList.textContent = listRefs.length;
+  $badgeBuy.textContent  = buyRefs.length;
+  $addbar.style.display = activeTab === 'list' ? '' : 'none';
+  document.getElementById('tabList').classList.toggle('active', activeTab === 'list');
+  document.getElementById('tabBuy').classList.toggle('active', activeTab === 'buy');
+
+  if(activeTab === 'buy'){
+    if(buyRefs.length === 0){
+      $stats.textContent = '补购为空，清单中勾选食材即可转入';
+      $list.innerHTML = emptyHTML('补购为空');
+      return;
+    }
+    $stats.textContent = '补购 ' + buyRefs.length + ' 项 · 勾选后回到原分类清单';
+    $list.innerHTML = buyRefs.map(itemHTML).join('');
     return;
   }
 
-  $list.innerHTML = grouped().map(([cat, refs]) => {
-    const done = refs.filter(r => r.item.done).length;
-    return '<section class="group">'
-      + '<div class="group-head"><span class="gi">'+svg('label', 18)+'</span>'
+  // 清单页签
+  if(listRefs.length === 0){
+    $stats.textContent = '清单为空，输入食材后点添加';
+    $list.innerHTML = emptyHTML('还没有食材，先添加吧');
+    return;
+  }
+  $stats.textContent = '共 ' + listRefs.length + ' 项 · 待补购 ' + buyRefs.length + ' 项';
+
+  $list.innerHTML = grouped('list').map(([cat, refs]) => {
+    const isCollapsed = collapsed.has(cat);
+    return '<section class="group'+(isCollapsed ? ' collapsed' : '')+'" data-cat="'+esc(cat)+'">'
+      + '<div class="group-head" data-act="collapse">'
+      +   '<span class="gi">'+svg('label', 18)+'</span>'
       +   '<span class="group-title">'+esc(cat)+'</span>'
-      +   '<span class="group-count">'+refs.length+' 项 · 已备 '+done+'</span>'
+      +   '<span class="group-count">'+refs.length+' 项</span>'
+      +   '<span class="chev">'+svg('chev', 18)+'</span>'
       + '</div>'
-      + refs.map(itemHTML).join('')
+      + '<div class="items">' + refs.map(itemHTML).join('') + '</div>'
       + '</section>';
   }).join('');
 }
@@ -382,10 +472,25 @@ function render(){
 /* =========================================================
    增删改
    ========================================================= */
-function toggle(idx){
-  if(!items[idx]) return;
-  items[idx].done = !items[idx].done;
+/** 勾选：清单 <-> 补购 双向流转（保留原分类用于回摆） */
+function toggleSide(idx){
+  const it = items[idx];
+  if(!it) return;
+  it.side = it.side === 'buy' ? 'list' : 'buy';
   saveItems();
+  render();
+}
+
+function toggleCollapse(cat){
+  if(collapsed.has(cat)) collapsed.delete(cat);
+  else collapsed.add(cat);
+  saveCollapse();
+  render();
+}
+
+function switchTab(tab){
+  activeTab = tab === 'buy' ? 'buy' : 'list';
+  saveTab();
   render();
 }
 function removeAt(idx){
@@ -525,7 +630,7 @@ function openAddDialog(initialName){
         saveCats();
       }
       lastCategory = cat;
-      items.push({ name: name, done: false, category: cat });
+      items.push({ name: name, category: cat, side: 'list' });
       saveItems();
       $quick.value = '';
       render();
@@ -764,7 +869,7 @@ function exportGrocery(){
     format: 1,
     exportedAt: new Date().toISOString(),
     categories: categories.slice(),
-    groceryItems: items.map(i => ({ name: i.name, done: !!i.done, category: i.category }))
+    groceryItems: items.map(i => ({ name: i.name, category: i.category, side: i.side, done: i.side === 'buy' }))
   };
   try{
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
@@ -832,7 +937,15 @@ async function importGrocery(file){
     const rawItems = Array.isArray(data.groceryItems) ? data.groceryItems : [];
     items = rawItems
       .filter(o => o && typeof o === 'object')
-      .map(o => ({ name: String(o.name == null ? '' : o.name), done: !!o.done, category: String(o.category == null ? '' : o.category) }));
+      .map(o => {
+        let side = o.side === 'buy' ? 'buy' : 'list';
+        if(o.side !== 'buy' && o.side !== 'list' && !!o.done) side = 'buy';
+        return {
+          name: String(o.name == null ? '' : o.name),
+          category: String(o.category == null ? '' : o.category),
+          side: side
+        };
+      });
     saveItems();
 
     if(categories.indexOf(lastCategory) < 0) lastCategory = categories.length ? categories[0] : '其他';
@@ -892,6 +1005,11 @@ function bind(){
   document.getElementById('btnManage').addEventListener('click', openManageDialog);
   document.getElementById('btnMore').addEventListener('click', openMenu);
 
+  document.getElementById('tabs').addEventListener('click', e => {
+    const t = e.target.closest('.tab');
+    if(t) switchTab(t.dataset.tab);
+  });
+
   // 列表：点击勾选 / 改分类；长按删除
   let pressTimer = null, pressStart = { x: 0, y: 0 }, suppressClick = false;
 
@@ -919,13 +1037,20 @@ function bind(){
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $list.addEventListener(ev, clearPress));
 
   $list.addEventListener('click', e => {
+    // 分类头：折叠 / 展开
+    const head = e.target.closest('.group-head');
+    if(head){
+      const group = head.closest('.group');
+      if(group) toggleCollapse(group.dataset.cat);
+      return;
+    }
     const row = e.target.closest('.item');
     if(!row) return;
     if(suppressClick){ e.preventDefault(); return; }
     const actEl = e.target.closest('[data-act]');
     const idx = parseInt(row.dataset.idx, 10);
     if(actEl && actEl.dataset.act === 'move'){ openMoveDialog(idx); return; }
-    toggle(idx);
+    toggleSide(idx);
   });
 
   // 桌面端右键 = 删除
