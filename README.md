@@ -32,3 +32,5 @@ iOS Safari：分享 → 添加到主屏幕。
 ## 部署
 
 推送到 `main` 即自动构建并发布到 GitHub Pages（见 `.github/workflows/pages.yml`）。
+
+首次搭建时，需在仓库的 **Settings → Pages → Source** 选择「GitHub Actions」（这一步仅账号本人可操作）。
