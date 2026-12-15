@@ -1,0 +1,58 @@
+name: 部署到 GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 准备站点文件
+        run: |
+          mkdir -p dist/icons
+          for f in index.html manifest.webmanifest sw.js icon.svg icon-maskable.svg; do
+            if [ -f "$f" ]; then cp "$f" dist/; fi
+          done
+          ls -l dist
+
+      - name: 生成图标（SVG 转 PNG）
+        continue-on-error: true
+        run: |
+          pip install --quiet cairosvg
+          python - <<'PY'
+          import cairosvg, os
+          os.makedirs('dist/icons', exist_ok=True)
+          jobs = [('icon.svg', 'dist/icons/icon-192.png', 192),
+                  ('icon.svg', 'dist/icons/icon-512.png', 512),
+                  ('icon-maskable.svg', 'dist/icons/icon-maskable-512.png', 512)]
+          for src, dst, size in jobs:
+              cairosvg.svg2png(url=src, write_to=dst, output_width=size, output_height=size)
+              print('generated', dst, os.path.getsize(dst))
+          PY
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
