@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>食材清单</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
+<meta name="description" content="离线食材清单：按分类记录、勾选已备、导入导出备份">
+<meta name="theme-color" content="#2F6E45">
+<meta name="application-name" content="食材清单">
+<meta name="apple-mobile-web-app-title" content="食材清单">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<style>
+  :root{
+    --green:#2F6E45;
+    --green-dark:#245536;
+    --green-soft:#E7F0E9;
+    --bg:#F5F7F5;
+    --card:#FFFFFF;
+    --text:#1C2420;
+    --muted:#7C8A80;
+    --line:#E3E8E4;
+    --danger:#B3261E;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);color:var(--text);
+    font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC","Helvetica Neue",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{max-width:640px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;background:var(--bg)}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;
+    gap:8px;padding:8px 6px 8px 16px;background:var(--card);border-bottom:1px solid var(--line);
+  }
+  .topbar h1{font-size:19px;font-weight:700;margin:0;letter-spacing:.2px}
+  .top-actions{display:flex;align-items:center;gap:2px}
+  .icon-btn{
+    width:40px;height:40px;border:0;background:transparent;border-radius:50%;
+    display:grid;place-items:center;color:#3C4A41;cursor:pointer;padding:0;
+  }
+  .icon-btn:hover{background:#F0F3F0}
+  .icon-btn:active{background:#E6EBE7}
+  .icon-btn.sm{width:34px;height:34px;color:var(--muted)}
+  .icon-btn.sm:hover{color:var(--green);background:#EDF3EE}
+
+  /* ---------- 快速添加 ---------- */
+  .addbar{display:flex;gap:8px;padding:10px 12px 6px}
+  .addbar input{
+    flex:1;min-width:0;height:46px;padding:0 14px;font-size:16px;color:var(--text);
+    background:var(--card);border:1px solid #CBD5CD;border-radius:12px;outline:none;
+  }
+  .addbar input::placeholder{color:#9FAA9F}
+  .addbar input:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(47,110,69,.12)}
+  .btn-filled{
+    border:0;background:var(--green);color:#fff;font-size:15px;font-weight:600;
+    height:46px;padding:0 20px;border-radius:12px;cursor:pointer;white-space:nowrap;
+  }
+  .btn-filled:hover{background:var(--green-dark)}
+  .btn-filled:active{transform:translateY(1px)}
+
+  /* ---------- 统计 ---------- */
+  .stats{padding:2px 16px 8px;font-size:12.5px;color:var(--muted)}
+  .divider{height:1px;background:var(--line)}
+
+  /* ---------- 列表 ---------- */
+  .list{flex:1;padding:2px 0 28px}
+  .group{padding-top:2px}
+  .group-head{display:flex;align-items:center;gap:6px;padding:12px 16px 4px}
+  .group-head .gi{color:var(--green);display:grid;place-items:center}
+  .group-title{font-size:14.5px;font-weight:600}
+  .group-count{font-size:12px;color:var(--muted);margin-left:2px}
+
+  .item{
+    display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;min-height:52px;
+    background:var(--card);cursor:pointer;
+    -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
+  }
+  .item + .item{border-top:1px solid #EFF2EF}
+  .group > .item:first-of-type{border-top:1px solid #EFF2EF}
+  .item:active{background:#F7FAF7}
+  .item .name{flex:1;min-width:0;font-size:16px;overflow-wrap:anywhere}
+  .item.done .name{text-decoration:line-through;color:var(--muted)}
+  .cb{
+    width:22px;height:22px;flex:0 0 22px;border:2px solid #9AA79E;border-radius:4px;
+    background:transparent;display:grid;place-items:center;padding:0;cursor:pointer;color:#fff;
+  }
+  .cb.on{background:var(--green);border-color:var(--green)}
+
+  /* ---------- 空状态 ---------- */
+  .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:64px 16px;color:var(--muted)}
+  .empty .ico{color:#D3DBD5}
+  .empty p{margin:0;font-size:14px}
+
+  /* ---------- 底部提示 ---------- */
+  .foot{padding:0 16px 22px;font-size:11.5px;color:#A8B2A9;text-align:center}
+
+  /* ---------- 更多菜单 ---------- */
+  .menu{
+    position:absolute;z-index:60;background:var(--card);border-radius:12px;padding:4px;
+    box-shadow:0 8px 28px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.08);min-width:168px;
+  }
+  .menu button{
+    display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;
+    padding:11px 12px;border-radius:8px;font-size:14.5px;color:var(--text);cursor:pointer;text-align:left;
+  }
+  .menu button:hover{background:#F1F5F2}
+
+  /* ---------- 弹窗 ---------- */
+  .backdrop{
+    position:fixed;inset:0;z-index:80;background:rgba(18,24,20,.4);
+    display:flex;align-items:center;justify-content:center;padding:20px;
+  }
+  .modal{
+    width:100%;max-width:420px;max-height:86vh;overflow:auto;background:var(--card);
+    border-radius:20px;padding:20px 20px 12px;box-shadow:0 18px 48px rgba(0,0,0,.22);
+  }
+  .modal h2{font-size:18px;font-weight:600;margin:0 0 14px}
+  .modal p.msg{margin:0 0 18px;font-size:14px;color:#4A554C;line-height:1.6}
+  .modal input[type=text]{
+    width:100%;height:46px;padding:0 12px;font-size:16px;border:1px solid #CBD5CD;
+    border-radius:8px;outline:none;color:var(--text);background:#fff;
+  }
+  .modal input[type=text]:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(47,110,69,.12)}
+  .field-label{font-size:12.5px;color:var(--muted);margin:14px 0 6px}
+  select{
+    width:100%;height:44px;padding:0 10px;font-size:15px;border:1px solid #CBD5CD;border-radius:8px;
+    background:#fff;color:var(--text);outline:none;
+  }
+  select:focus{border-color:var(--green)}
+  .link-btn{
+    display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;
+    color:var(--green);font-size:14px;font-weight:600;padding:10px 0;cursor:pointer;
+  }
+  .modal-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:14px 0 6px}
+  .btn-text{
+    border:0;background:transparent;color:var(--green);font-size:15px;font-weight:600;
+    padding:10px 14px;border-radius:10px;cursor:pointer;
+  }
+  .btn-text:hover{background:var(--green-soft)}
+  .modal .btn-filled{height:42px;padding:0 18px;border-radius:999px;font-size:15px}
+  .hint{font-size:12px;color:var(--muted);margin:0 0 6px;line-height:1.5}
+
+  /* ---------- 分类管理 ---------- */
+  .cat-list{border-top:1px solid var(--line);margin-bottom:2px}
+  .cat-row{
+    display:flex;align-items:center;gap:6px;min-height:50px;padding:4px 0 4px 2px;
+    border-bottom:1px solid var(--line);background:var(--card);
+  }
+  .cat-row.dragging{background:var(--green-soft);box-shadow:0 3px 12px rgba(0,0,0,.1);border-radius:8px}
+  .cat-name{flex:1;min-width:0;font-size:15px;overflow-wrap:anywhere}
+  .cat-count{font-size:12px;color:var(--muted);white-space:nowrap}
+  .grip{color:#8B978D;cursor:grab;touch-action:none;display:grid;place-items:center;width:30px;height:34px}
+  .grip:active{cursor:grabbing}
+  .cat-row .icon-btn.sm[disabled]{color:#D2DAD4;cursor:not-allowed;background:transparent}
+  .cat-row .icon-btn.sm[disabled]:hover{background:transparent}
+
+  /* ---------- 单选列表（改分类） ---------- */
+  .radio-row{
+    display:flex;align-items:center;gap:12px;padding:12px 8px;border-radius:10px;cursor:pointer;font-size:15px;
+  }
+  .radio-row:hover{background:#F1F5F2}
+  .radio{
+    width:18px;height:18px;border-radius:50%;border:2px solid #9AA79E;flex:0 0 18px;display:grid;place-items:center;
+  }
+  .radio.on{border-color:var(--green)}
+  .radio.on::after{content:"";width:9px;height:9px;border-radius:50%;background:var(--green)}
+  .radio-list{max-height:52vh;overflow:auto;margin:0 -6px}
+
+  /* ---------- 提示条 ---------- */
+  .toast{
+    position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(12px);
+    background:#2B332E;color:#fff;font-size:13.5px;padding:10px 18px;border-radius:999px;
+    z-index:120;opacity:0;transition:opacity .18s ease,transform .18s ease;pointer-events:none;
+    max-width:86vw;text-align:center;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  @media (max-width:400px){
+    .btn-filled{padding:0 16px}
+    .addbar input{font-size:16px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <h1>食材清单</h1>
+    <div class="top-actions">
+      <button id="btnManage" class="icon-btn" title="管理分类" aria-label="管理分类"></button>
+      <button id="btnMore" class="icon-btn" title="更多" aria-label="更多"></button>
+    </div>
+  </header>
+
+  <div class="addbar">
+    <input id="quickInput" type="text" maxlength="30" placeholder="输入食材，如：鸡蛋、西红柿" autocomplete="off">
+    <button id="btnAdd" class="btn-filled">添加</button>
+  </div>
+
+  <div id="stats" class="stats"></div>
+  <div class="divider"></div>
+  <div id="list" class="list"></div>
+  <div class="foot">数据仅保存在本机浏览器，建议定期用「更多 → 导出食材」备份</div>
+</div>
+
+<input id="fileInput" type="file" accept=".json,application/json" hidden>
+<div id="toast" class="toast" role="status"></div>
+
+<script>
+"use strict";
+
+/* =========================================================
+   常量 / 图标
+   ========================================================= */
+const DEFAULT_CATS = ['蔬菜','肉类','水产','蛋奶','水果','主食','调味品','冷冻品','其他'];
+const KEY_ITEMS = 'grocery_items_v1';
+const KEY_CATS  = 'grocery_categories_v1';
+
+const ICON = {
+  check : '<path d="M4.6 12.4l4.9 4.9L19.4 6.6"/>',
+  grip  : '<circle cx="9" cy="6" r="1.45"/><circle cx="15" cy="6" r="1.45"/><circle cx="9" cy="12" r="1.45"/><circle cx="15" cy="12" r="1.45"/><circle cx="9" cy="18" r="1.45"/><circle cx="15" cy="18" r="1.45"/>',
+  repeat: '<path d="M17 2.5l3.5 3.5L17 9.5"/><path d="M3.5 11.5V10a4 4 0 0 1 4-4h13"/><path d="M7 21.5L3.5 18 7 14.5"/><path d="M20.5 12.5V14a4 4 0 0 1-4 4h-13"/>',
+  tag   : '<path d="M3 3h7.2l10.6 10.6a2 2 0 0 1 0 2.8l-4.4 4.4a2 2 0 0 1-2.8 0L3 10.2V3z"/><circle cx="7.4" cy="7.4" r="1.4"/>',
+  more  : '<circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>',
+  edit  : '<path d="M12 20.5h8.5"/><path d="M16.6 3.6a2.05 2.05 0 0 1 2.9 2.9L7.4 18.6l-4 1.1 1.1-4z"/>',
+  trash : '<path d="M3.5 6.5h17"/><path d="M8.5 6.5V4h7v2.5"/><path d="M18.5 6.5l-1 14h-11l-1-14"/>',
+  cart  : '<circle cx="9.5" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3.5h2.8l2.6 12h11L21 7.5H6"/>',
+  upload: '<path d="M12 16.5V4.5"/><path d="M7 9.5l5-5 5 5"/><path d="M4 20.5h16"/>',
+  download:'<path d="M12 4.5v12"/><path d="M7 11.5l5 5 5-5"/><path d="M4 20.5h16"/>',
+  plus  : '<path d="M12 5.5v13"/><path d="M5.5 12h13"/>',
+  label : '<path d="M3.5 3.5h6l11 11-6 6-11-11z"/>'
+};
+function svg(name, size){
+  size = size || 20;
+  const fill = name === 'grip' ? 'currentColor' : 'none';
+  const stroke = name === 'grip' ? 'none' : 'currentColor';
+  return '<svg viewBox="0 0 24 24" width="'+size+'" height="'+size+'" fill="'+fill+'" stroke="'+stroke+
+         '" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[name]+'</svg>';
+}
+
+/* =========================================================
+   状态
+   ========================================================= */
+let items = [];          // [{name, done, category}]
+let categories = [];     // [string]
+let lastCategory = '其他';
+let storageOK = true;
+
+const $stats = document.getElementById('stats');
+const $list  = document.getElementById('list');
+const $quick = document.getElementById('quickInput');
+const $add   = document.getElementById('btnAdd');
+const $toast = document.getElementById('toast');
+const $file  = document.getElementById('fileInput');
+
+/* =========================================================
+   工具
+   ========================================================= */
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function normCat(c){ const t = (c == null ? '' : String(c)).trim(); return t === '' ? '其他' : t; }
+
+let toastTimer = null;
+function toast(msg){
+  $toast.textContent = msg;
+  $toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $toast.classList.remove('show'), 2000);
+}
+
+function readRaw(k){
+  try { return localStorage.getItem(k); }
+  catch(e){ storageOK = false; return null; }
+}
+function writeRaw(k, v){
+  try { localStorage.setItem(k, v); }
+  catch(e){ storageOK = false; toast('本地存储不可用，数据未能保存'); }
+}
+function saveItems(){ writeRaw(KEY_ITEMS, JSON.stringify(items)); }
+function saveCats(){ writeRaw(KEY_CATS, JSON.stringify(categories)); }
+
+/* =========================================================
+   读写
+   ========================================================= */
+function loadAll(){
+  // 分类
+  const rawCats = readRaw(KEY_CATS);
+  if(!rawCats){
+    categories = DEFAULT_CATS.slice();
+  } else {
+    try {
+      const arr = JSON.parse(rawCats);
+      const list = (Array.isArray(arr) ? arr : []).map(s => String(s == null ? '' : s).trim()).filter(Boolean);
+      const seen = new Set(); const uniq = [];
+      for(const c of list){ if(!seen.has(c)){ seen.add(c); uniq.push(c); } }
+      categories = uniq.length ? uniq : DEFAULT_CATS.slice();
+    } catch(e){ categories = DEFAULT_CATS.slice(); }
+  }
+
+  // 食材
+  const rawItems = readRaw(KEY_ITEMS);
+  if(!rawItems){
+    items = [];
+  } else {
+    try {
+      const arr = JSON.parse(rawItems);
+      items = (Array.isArray(arr) ? arr : [])
+        .filter(o => o && typeof o === 'object')
+        .map(o => ({ name: String(o.name == null ? '' : o.name), done: !!o.done, category: String(o.category == null ? '' : o.category) }));
+    } catch(e){ items = []; }
+  }
+
+  lastCategory = categories.length ? categories[0] : '其他';
+}
+
+/* =========================================================
+   渲染
+   ========================================================= */
+function grouped(){
+  const map = new Map();
+  items.forEach((it, i) => {
+    const c = normCat(it.category);
+    if(!map.has(c)) map.set(c, []);
+    map.get(c).push({ item: it, idx: i });
+  });
+  const out = [];
+  categories.forEach(c => {
+    const l = map.get(c);
+    if(l && l.length){ out.push([c, l]); map.delete(c); }
+  });
+  map.forEach((l, c) => { if(l.length) out.push([c, l]); });
+  return out;
+}
+
+function itemHTML(ref){
+  const it = ref.item, idx = ref.idx;
+  return '<div class="item'+(it.done ? ' done' : '')+'" data-idx="'+idx+'">'
+    +    '<button class="cb'+(it.done ? ' on' : '')+'" data-act="toggle" aria-label="勾选" role="checkbox" aria-checked="'+it.done+'">'
+    +      (it.done ? svg('check', 15) : '')
+    +    '</button>'
+    +    '<span class="name">'+esc(it.name)+'</span>'
+    +    '<button class="icon-btn sm" data-act="move" title="改分类" aria-label="改分类">'+svg('repeat', 18)+'</button>'
+    +  '</div>';
+}
+
+function render(){
+  const doneCount = items.filter(i => i.done).length;
+  $stats.textContent = items.length === 0
+    ? '清单为空，输入食材后点添加'
+    : '共 ' + items.length + ' 项 · 已备 ' + doneCount + ' 项';
+
+  if(items.length === 0){
+    $list.innerHTML = '<div class="empty">'
+      + '<div class="ico">'+svg('cart', 56)+'</div>'
+      + '<p>还没有食材，先添加吧</p>'
+      + '</div>';
+    return;
+  }
+
+  $list.innerHTML = grouped().map(([cat, refs]) => {
+    const done = refs.filter(r => r.item.done).length;
+    return '<section class="group">'
+      + '<div class="group-head"><span class="gi">'+svg('label', 18)+'</span>'
+      +   '<span class="group-title">'+esc(cat)+'</span>'
+      +   '<span class="group-count">'+refs.length+' 项 · 已备 '+done+'</span>'
+      + '</div>'
+      + refs.map(itemHTML).join('')
+      + '</section>';
+  }).join('');
+}
+
+/* =========================================================
+   增删改
+   ========================================================= */
+function toggle(idx){
+  if(!items[idx]) return;
+  items[idx].done = !items[idx].done;
+  saveItems();
+  render();
+}
+function removeAt(idx){
+  if(!items[idx]) return;
+  items.splice(idx, 1);
+  saveItems();
+  render();
+}
+
+/* =========================================================
+   通用弹窗
+   ========================================================= */
+const modals = [];
+function openModal(build, opts){
+  opts = opts || {};
+  const openedAt = Date.now();
+  const back = document.createElement('div');
+  back.className = 'backdrop';
+  const card = document.createElement('div');
+  card.className = 'modal';
+  if(opts.wide) card.style.maxWidth = '460px';
+  back.appendChild(card);
+  document.body.appendChild(back);
+
+  let closed = false;
+  const api = {
+    card,
+    close(){
+      if(closed) return;
+      closed = true;
+      const i = modals.indexOf(api);
+      if(i >= 0) modals.splice(i, 1);
+      if(back.parentNode) back.remove();
+      if(typeof opts.onClose === 'function') opts.onClose();
+    }
+  };
+  modals.push(api);
+  if(opts.dismissible !== false){
+    // 刚打开 300ms 内的点击不当作“点遮罩关闭”，避免长按删除时抬手误关
+    back.addEventListener('pointerdown', e => {
+      if(e.target !== back) return;
+      if(Date.now() - openedAt < 300) return;
+      api.close();
+    });
+  }
+  build(card, api);
+  return api;
+}
+
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && modals.length) modals[modals.length - 1].close();
+});
+
+/** 确认框 → Promise<boolean> */
+function confirmDialog(opt){
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = v => { if(!settled){ settled = true; resolve(v); } };
+
+    const api = openModal(card => {
+      card.innerHTML = '<h2>'+esc(opt.title)+'</h2>'
+        + (opt.text ? '<p class="msg">'+esc(opt.text)+'</p>' : '')
+        + '<div class="modal-actions">'
+        +   '<button class="btn-text" data-x="0">'+esc(opt.cancelText || '取消')+'</button>'
+        +   '<button class="btn-filled" data-x="1">'+esc(opt.okText || '确定')+'</button>'
+        + '</div>';
+      card.addEventListener('click', ev => {
+        const b = ev.target.closest('[data-x]');
+        if(!b) return;
+        const ok = b.dataset.x === '1';
+        finish(ok);
+        api.close();
+      });
+    }, { dismissible: true, onClose: () => finish(false) });
+  });
+}
+
+/* =========================================================
+   添加食材
+   ========================================================= */
+function openAddDialog(initialName){
+  const originalCats = categories.slice();
+  let chosen = categories.indexOf(lastCategory) >= 0
+      ? lastCategory
+      : (categories.length ? categories[0] : '其他');
+  let localCats = categories.slice();
+
+  const api = openModal(card => {
+    card.innerHTML =
+        '<h2>添加食材</h2>'
+      + '<input id="mName" type="text" maxlength="30" placeholder="输入食材，如：鸡蛋、西红柿" autocomplete="off">'
+      + '<div class="field-label">分类</div>'
+      + '<select id="mCat"></select>'
+      + '<button class="link-btn" id="mNewCat">'+svg('plus', 16)+'新建分类</button>'
+      + '<div class="modal-actions">'
+      +   '<button class="btn-text" id="mCancel">取消</button>'
+      +   '<button class="btn-filled" id="mOk">添加</button>'
+      + '</div>';
+
+    const $name = card.querySelector('#mName');
+    const $cat  = card.querySelector('#mCat');
+    $name.value = initialName || '';
+
+    const fillCats = () => {
+      $cat.innerHTML = localCats.map(c => '<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
+      $cat.value = chosen;
+    };
+    fillCats();
+
+    $cat.addEventListener('change', () => { chosen = $cat.value; });
+    $name.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); submit(); } });
+
+    card.querySelector('#mNewCat').addEventListener('click', () => {
+      openTextDialog({
+        title: '新建分类',
+        placeholder: '如：粮油、饮料',
+        maxlength: 12,
+        okText: '添加'
+      }).then(name => {
+        const n = (name || '').trim();
+        if(!n) return;
+        if(localCats.indexOf(n) < 0) localCats.push(n);
+        chosen = n;
+        fillCats();
+        $cat.value = n;
+      });
+    });
+
+    function submit(){
+      const name = $name.value.trim();
+      if(!name){ toast('请输入食材名称'); return; }
+      const cat = chosen && chosen.trim() ? chosen.trim() : '其他';
+
+      // 对话框里新建的分类：提交时才落库（与手机版一致）
+      if(originalCats.indexOf(cat) < 0 && categories.indexOf(cat) < 0){
+        categories = categories.concat([cat]);
+        saveCats();
+      }
+      lastCategory = cat;
+      items.push({ name: name, done: false, category: cat });
+      saveItems();
+      $quick.value = '';
+      render();
+      api.close();
+    }
+
+    card.querySelector('#mCancel').addEventListener('click', () => api.close());
+    card.querySelector('#mOk').addEventListener('click', submit);
+    setTimeout(() => $name.focus(), 30);
+  }, { dismissible: true });
+}
+
+/** 单行文本输入弹窗 → Promise<string|null> */
+function openTextDialog(opt){
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = v => { if(!settled){ settled = true; resolve(v); } };
+
+    const api = openModal(card => {
+      card.innerHTML = '<h2>'+esc(opt.title)+'</h2>'
+        + '<input id="tInput" type="text" maxlength="'+(opt.maxlength || 30)+'" placeholder="'+esc(opt.placeholder || '')+'" autocomplete="off">'
+        + '<div class="modal-actions">'
+        +   '<button class="btn-text" id="tCancel">取消</button>'
+        +   '<button class="btn-filled" id="tOk">'+esc(opt.okText || '保存')+'</button>'
+        + '</div>';
+      const $i = card.querySelector('#tInput');
+      $i.value = opt.value || '';
+      const ok = () => { const v = $i.value; finish(v); api.close(); };
+      card.querySelector('#tOk').addEventListener('click', ok);
+      card.querySelector('#tCancel').addEventListener('click', () => { finish(null); api.close(); });
+      $i.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); ok(); } });
+      setTimeout(() => { $i.focus(); $i.select(); }, 30);
+    }, { dismissible: true, onClose: () => finish(null) });
+  });
+}
+
+/* =========================================================
+   改分类 / 删除
+   ========================================================= */
+function openMoveDialog(idx){
+  const it = items[idx];
+  if(!it) return;
+  const current = normCat(it.category);
+
+  const api = openModal(card => {
+    card.innerHTML = '<h2>移动到分类</h2>'
+      + '<div class="radio-list">'
+      + categories.map(c =>
+          '<div class="radio-row" data-cat="'+esc(c)+'">'
+          + '<span class="radio'+(c === current ? ' on' : '')+'"></span>'
+          + '<span>'+esc(c)+'</span></div>').join('')
+      + '</div>'
+      + '<div class="modal-actions"><button class="btn-text" data-close>取消</button></div>';
+
+    card.addEventListener('click', e => {
+      if(e.target.closest('[data-close]')){ api.close(); return; }
+      const row = e.target.closest('[data-cat]');
+      if(!row) return;
+      const picked = row.dataset.cat;
+      api.close();
+      if(picked === current) return;
+      items[idx].category = picked;
+      saveItems();
+      render();
+    });
+  });
+}
+
+function openDeleteDialog(idx){
+  const it = items[idx];
+  if(!it) return;
+  confirmDialog({
+    title: '删除“' + it.name + '”？',
+    okText: '删除'
+  }).then(ok => { if(ok) removeAt(idx); });
+}
+
+/* =========================================================
+   分类管理
+   ========================================================= */
+function pinOther(){
+  const i = categories.indexOf('其他');
+  if(i >= 0 && i !== categories.length - 1){
+    categories.splice(i, 1);
+    categories.push('其他');
+  }
+}
+function moveTo(from, to){
+  if(from === to) return;
+  const moved = categories.splice(from, 1)[0];
+  categories.splice(to, 0, moved);
+  pinOther();
+  saveCats();
+}
+
+function openManageDialog(){
+  const api = openModal(card => {
+    card.style.maxWidth = '460px';
+
+    const countOf = cat => items.filter(it => normCat(it.category) === cat).length;
+
+    function rowsHTML(){
+      return categories.map((cat, i) => {
+        const locked = cat === '其他';
+        return '<div class="cat-row" data-i="'+i+'" data-cat="'+esc(cat)+'">'
+          + '<span class="cat-name">'+esc(cat)+'</span>'
+          + '<span class="cat-count">'+countOf(cat)+' 项</span>'
+          + '<span class="grip" data-grip title="拖拽调整顺序">'+svg('grip', 18)+'</span>'
+          + '<button class="icon-btn sm" data-e="rename" title="改名" aria-label="改名">'+svg('edit', 17)+'</button>'
+          + '<button class="icon-btn sm" data-e="delete" title="'+(locked ? '“其他”不可删除' : '删除分类')+'" aria-label="删除分类"'+(locked ? ' disabled' : '')+'>'+svg('trash', 17)+'</button>'
+          + '</div>';
+      }).join('');
+    }
+
+    function paint(){
+      card.innerHTML = '<h2>管理分类</h2>'
+        + '<p class="hint">拖住右侧手柄上下移动调整顺序，“其他”固定在最后</p>'
+        + '<div class="cat-list">'+rowsHTML()+'</div>'
+        + '<button class="link-btn" id="mAddCat">'+svg('plus', 16)+'新建分类</button>'
+        + '<div class="modal-actions"><button class="btn-text" id="mDone">完成</button></div>';
+    }
+    paint();
+
+    const $catList = () => card.querySelector('.cat-list');
+
+    card.addEventListener('click', e => {
+      if(e.target.closest('#mDone')){ api.close(); return; }
+      if(e.target.closest('#mAddCat')){
+        openTextDialog({ title:'新建分类', placeholder:'如：粮油、饮料', maxlength:12, okText:'添加' })
+          .then(n => {
+            const name = (n || '').trim();
+            if(!name || categories.indexOf(name) >= 0) return;
+            categories = categories.concat([name]);
+            saveCats();
+            paint();
+          });
+        return;
+      }
+      const btn = e.target.closest('[data-e]');
+      if(!btn) return;
+      const row = btn.closest('.cat-row');
+      const cat = row.dataset.cat;
+
+      if(btn.dataset.e === 'rename'){
+        openTextDialog({ title:'改分类名', placeholder:'新的分类名', maxlength:12, value:cat, okText:'保存' })
+          .then(n => {
+            const nn = (n || '').trim();
+            if(!nn || nn === cat) return;
+            const i = categories.indexOf(cat);
+            if(i >= 0) categories[i] = nn;
+            items = items.map(it => it.category === cat ? Object.assign({}, it, { category: nn }) : it);
+            saveCats(); saveItems();
+            paint();
+            render();
+          });
+      } else if(btn.dataset.e === 'delete'){
+        if(cat === '其他') return;
+        confirmDialog({
+          title: '删除分类“' + cat + '”？',
+          text: '该分类下的 ' + countOf(cat) + ' 项食材将并入“其他”。',
+          okText: '删除'
+        }).then(ok => {
+          if(!ok) return;
+          categories = categories.filter(c => c !== cat);
+          items = items.map(it => normCat(it.category) === cat ? Object.assign({}, it, { category: '其他' }) : it);
+          saveCats(); saveItems();
+          paint();
+          render();
+        });
+      }
+    });
+
+    /* ---- 拖拽排序（鼠标 / 触屏通用） ---- */
+    let drag = null;
+
+    function startDrag(e, row, idx){
+      if(categories[idx] === '其他') return;      // “其他”不可拖动
+      e.preventDefault();
+
+      drag = { idx };
+
+      const onMove = ev => {
+        if(!drag) return;
+        const list = $catList();
+        if(!list) return;
+        const rows = Array.prototype.slice.call(list.querySelectorAll('.cat-row'));
+        let target = -1;
+        for(let i = 0; i < rows.length; i++){
+          const b = rows[i].getBoundingClientRect();
+          if(ev.clientY >= b.top && ev.clientY <= b.bottom){ target = i; break; }
+        }
+        if(target < 0) return;
+        // 每次最多挪一格，避免抖动；“其他”所在位置不允许占位
+        const otherIdx = categories.indexOf('其他');
+        if(otherIdx >= 0 && target >= otherIdx) target = otherIdx - 1;
+        if(target < 0) return;
+        if(target === drag.idx) return;
+        const step = target > drag.idx ? drag.idx + 1 : drag.idx - 1;
+        moveTo(drag.idx, step);
+        drag.idx = step;
+        paint();
+        const cur = $catList().querySelector('.cat-row[data-i="'+drag.idx+'"]');
+        if(cur) cur.classList.add('dragging');
+      };
+
+      const onUp = () => {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onUp);
+        drag = null;
+        paint();
+      };
+
+      document.addEventListener('pointermove', onMove);
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onUp);
+      row.classList.add('dragging');
+    }
+
+    card.addEventListener('pointerdown', e => {
+      const grip = e.target.closest('[data-grip]');
+      if(!grip) return;
+      const row = grip.closest('.cat-row');
+      if(!row) return;
+      startDrag(e, row, parseInt(row.dataset.i, 10));
+    });
+  }, { dismissible: true });
+}
+
+/* =========================================================
+   导入 / 导出
+   ========================================================= */
+function exportGrocery(){
+  const payload = {
+    app: 'meal_app_grocery',
+    format: 1,
+    exportedAt: new Date().toISOString(),
+    categories: categories.slice(),
+    groceryItems: items.map(i => ({ name: i.name, done: !!i.done, category: i.category }))
+  };
+  try{
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'grocery_backup.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('已导出 grocery_backup.json');
+  } catch(err){
+    toast('导出失败，请重试');
+  }
+}
+
+function readFileText(file){
+  return new Promise((resolve, reject) => {
+    if(typeof file.text === 'function'){
+      file.text().then(resolve, () => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result || ''));
+        fr.onerror = () => reject(fr.error);
+        fr.readAsText(file);
+      });
+      return;
+    }
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.onerror = () => reject(fr.error);
+    fr.readAsText(file);
+  });
+}
+
+async function importGrocery(file){
+  let text = '';
+  try{
+    text = await readFileText(file);
+  } catch(err){
+    toast('无法读取文件');
+    return;
+  }
+
+  const ok = await confirmDialog({
+    title: '导入食材清单',
+    text: '导入将覆盖当前食材清单与分类，不影响餐食记录，确定继续吗？',
+    okText: '导入'
+  });
+  if(!ok) return;
+
+  try{
+    const data = JSON.parse(text);
+    if(!data || data.app !== 'meal_app_grocery') throw new Error('not grocery backup');
+
+    const rawCats = Array.isArray(data.categories) ? data.categories : [];
+    const cats = rawCats.map(s => String(s == null ? '' : s).trim()).filter(Boolean);
+    if(cats.length){
+      const seen = new Set(); const uniq = [];
+      for(const c of cats){ if(!seen.has(c)){ seen.add(c); uniq.push(c); } }
+      categories = uniq;
+      saveCats();
+    }
+
+    const rawItems = Array.isArray(data.groceryItems) ? data.groceryItems : [];
+    items = rawItems
+      .filter(o => o && typeof o === 'object')
+      .map(o => ({ name: String(o.name == null ? '' : o.name), done: !!o.done, category: String(o.category == null ? '' : o.category) }));
+    saveItems();
+
+    if(categories.indexOf(lastCategory) < 0) lastCategory = categories.length ? categories[0] : '其他';
+    render();
+    toast('导入成功');
+  } catch(err){
+    toast('导入失败，文件格式不正确');
+  }
+}
+
+/* =========================================================
+   更多菜单
+   ========================================================= */
+let menuEl = null;
+function closeMenu(){
+  if(menuEl){ menuEl.remove(); menuEl = null; document.removeEventListener('pointerdown', onDocDown, true); }
+}
+function onDocDown(e){
+  if(menuEl && !menuEl.contains(e.target) && !e.target.closest('#btnMore')) closeMenu();
+}
+function openMenu(){
+  if(menuEl){ closeMenu(); return; }
+  menuEl = document.createElement('div');
+  menuEl.className = 'menu';
+  menuEl.innerHTML =
+      '<button data-m="export">'+svg('upload', 19)+'<span>导出食材</span></button>'
+    + '<button data-m="import">'+svg('download', 19)+'<span>导入食材</span></button>';
+  document.body.appendChild(menuEl);
+
+  const r = document.getElementById('btnMore').getBoundingClientRect();
+  const w = menuEl.offsetWidth;
+  const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
+  menuEl.style.top = (r.bottom + window.scrollY + 6) + 'px';
+  menuEl.style.left = (left + window.scrollX) + 'px';
+
+  menuEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-m]');
+    if(!b) return;
+    const act = b.dataset.m;
+    closeMenu();
+    if(act === 'export') exportGrocery();
+    else $file.click();
+  });
+
+  setTimeout(() => document.addEventListener('pointerdown', onDocDown, true), 0);
+}
+
+/* =========================================================
+   事件绑定
+   ========================================================= */
+function bind(){
+  $add.addEventListener('click', () => openAddDialog($quick.value));
+  $quick.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); openAddDialog($quick.value); }
+  });
+
+  document.getElementById('btnManage').addEventListener('click', openManageDialog);
+  document.getElementById('btnMore').addEventListener('click', openMenu);
+
+  // 列表：点击勾选 / 改分类；长按删除
+  let pressTimer = null, pressStart = { x: 0, y: 0 }, suppressClick = false;
+
+  function clearPress(){
+    if(pressTimer){ clearTimeout(pressTimer); pressTimer = null; }
+  }
+
+  $list.addEventListener('pointerdown', e => {
+    const row = e.target.closest('.item');
+    if(!row) return;
+    if(e.target.closest('[data-act="move"]')) return;
+    pressStart = { x: e.clientX, y: e.clientY };
+    clearPress();
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 800);
+      openDeleteDialog(parseInt(row.dataset.idx, 10));
+    }, 520);
+  });
+  $list.addEventListener('pointermove', e => {
+    if(!pressTimer) return;
+    if(Math.abs(e.clientX - pressStart.x) > 8 || Math.abs(e.clientY - pressStart.y) > 8) clearPress();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $list.addEventListener(ev, clearPress));
+
+  $list.addEventListener('click', e => {
+    const row = e.target.closest('.item');
+    if(!row) return;
+    if(suppressClick){ e.preventDefault(); return; }
+    const actEl = e.target.closest('[data-act]');
+    const idx = parseInt(row.dataset.idx, 10);
+    if(actEl && actEl.dataset.act === 'move'){ openMoveDialog(idx); return; }
+    toggle(idx);
+  });
+
+  // 桌面端右键 = 删除
+  $list.addEventListener('contextmenu', e => {
+    const row = e.target.closest('.item');
+    if(!row) return;
+    e.preventDefault();
+    openDeleteDialog(parseInt(row.dataset.idx, 10));
+  });
+
+  // 导入文件
+  $file.addEventListener('change', () => {
+    const f = $file.files && $file.files[0];
+    $file.value = '';
+    if(f) importGrocery(f);
+  });
+
+  window.addEventListener('scroll', closeMenu, { passive: true });
+  window.addEventListener('resize', closeMenu);
+}
+
+/* =========================================================
+   启动
+   ========================================================= */
+document.getElementById('btnManage').innerHTML = svg('tag', 21);
+document.getElementById('btnMore').innerHTML = svg('more', 21);
+
+loadAll();
+bind();
+render();
+
+if(!storageOK){
+  setTimeout(() => toast('浏览器禁用了本地存储，本页数据无法保存'), 400);
+}
+</script>
+<script>
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('./sw.js').catch(function(){});
+  });
+}
+</script>
+</body>
+</html>
